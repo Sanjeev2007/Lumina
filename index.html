@@ -2,12 +2,35 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      viewport-fit=cover                 → draw edge to edge; we pad with safe-area insets
+      interactive-widget=resizes-content → the on-screen keyboard shrinks the layout
+                                           instead of scrolling the whole page away
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <title>Lumina — Kindle-style PDF Reader & Reading Tracker</title>
+    <meta name="description" content="Read your own PDFs like a Kindle. Auto-resume bookmarks, notes and reading streaks. Works offline." />
+
+    <!-- Tints the mobile browser's address bar to match the app; kept in sync
+         with the active theme at runtime (see App.tsx). -->
+    <meta name="theme-color" content="#0A0A0A" />
+
+    <!-- Installable app shell: "Add to Home Screen" runs this without browser chrome. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Lumina" />
+
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

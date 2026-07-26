@@ -41,6 +41,8 @@ export interface ThemeConfig {
   id: ThemeType;
   name: string;
   bg: string;
+  /** Raw hex of `bg`, for the browser theme-color meta and the page background. */
+  bgHex: string;
   cardBg: string;
   text: string;
   textMuted: string;

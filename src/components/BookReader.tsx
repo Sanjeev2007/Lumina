@@ -10,6 +10,77 @@ import {
 // pdf.js needs a worker; Vite resolves this to a hashed URL at build time.
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
+const CROP_PREF_KEY = 'lumina:crop-margins';
+
+/** Content box of a page in viewport-1.0 units, or null if nothing was found. */
+type CropBox = { x: number; y: number; w: number; h: number };
+
+/**
+ * Print PDFs carry huge paper margins. On a phone that whitespace can eat 40%
+ * of the screen and shrink the type to nothing, so we find the ink and render
+ * only that. Detection runs on a ~180px-wide thumbnail, which is cheap enough
+ * to do per page turn.
+ */
+async function detectContentBox(pageObj: any): Promise<CropBox | null> {
+  try {
+    const base = pageObj.getViewport({ scale: 1 });
+    const probeScale = Math.min(180 / base.width, 1);
+    const probe = pageObj.getViewport({ scale: probeScale });
+    const w = Math.max(1, Math.floor(probe.width));
+    const h = Math.max(1, Math.floor(probe.height));
+
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const ctx = off.getContext('2d', { willReadFrequently: true })!;
+    // White backing so scanned pages (opaque white) and vector pages
+    // (transparent background) can be scanned the same way.
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    await pageObj.render({ canvasContext: ctx, viewport: probe }).promise;
+
+    const { data } = ctx.getImageData(0, 0, w, h);
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        // Near-white counts as paper, not content.
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        if (lum < 246) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX < 0) return null; // blank page — nothing to crop to
+
+    // Breathing room around the text block, then back to viewport-1.0 units.
+    const pad = Math.max(2, Math.round(w * 0.015));
+    const x0 = Math.max(0, minX - pad);
+    const y0 = Math.max(0, minY - pad);
+    const x1 = Math.min(w, maxX + 1 + pad);
+    const y1 = Math.min(h, maxY + 1 + pad);
+
+    const box = {
+      x: x0 / probeScale,
+      y: y0 / probeScale,
+      w: (x1 - x0) / probeScale,
+      h: (y1 - y0) / probeScale,
+    };
+
+    // Guard against odd pages (a stray footer mark, a full-bleed image): if the
+    // crop barely helps, or collapses the page, just use the whole page.
+    const areaRatio = (box.w * box.h) / (base.width * base.height);
+    if (areaRatio > 0.92 || areaRatio < 0.05) return null;
+    return box;
+  } catch {
+    return null;
+  }
+}
+
 interface BookReaderProps {
   book: Book;
   pdfBlob: Blob;
@@ -39,11 +110,24 @@ export default function BookReader({
   const [newNoteText, setNewNoteText] = useState<string>('');
   const [hoverRating, setHoverRating] = useState<number | null>(null);
 
+  // Margin cropping is what makes a paper-sized PDF legible on a phone, so it
+  // is on unless the reader has turned it off before.
+  const [cropMargins, setCropMargins] = useState<boolean>(
+    () => localStorage.getItem(CROP_PREF_KEY) !== 'off',
+  );
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const renderTaskRef = useRef<any>(null);
   const chromeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [containerSize, setContainerSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  // Crop boxes are stable per page, so detect once and reuse on every re-render.
+  const cropCacheRef = useRef<Map<number, CropBox | null>>(new Map());
+
+  // Swipe tracking for the tap-zone overlay.
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef<boolean>(false);
 
   // Always-fresh refs so persistence never writes stale metadata.
   const bookRef = useRef(book);
@@ -130,19 +214,49 @@ export default function BookReader({
         if (cancelled) return;
 
         const unscaled = pageObj.getViewport({ scale: 1 });
-        const padding = 24;
+
+        // Phones have no screen to spare — keep the gutter tight there.
+        const padding = containerSize.w < 640 ? 8 : 24;
         const availW = containerSize.w - padding * 2;
         const availH = containerSize.h - padding * 2;
-        const fit = Math.min(availW / unscaled.width, availH / unscaled.height);
+
+        // Fit to the page's content box when cropping is on, else the full page.
+        let box: CropBox | null = null;
+        if (cropMargins) {
+          if (cropCacheRef.current.has(page)) {
+            box = cropCacheRef.current.get(page)!;
+          } else {
+            box = await detectContentBox(pageObj);
+            if (cancelled) return;
+            cropCacheRef.current.set(page, box);
+          }
+        }
+        const srcW = box ? box.w : unscaled.width;
+        const srcH = box ? box.h : unscaled.height;
+
+        const fit = Math.min(availW / srcW, availH / srcH);
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const viewport = pageObj.getViewport({ scale: fit * dpr });
+        const scale = fit * dpr;
+
+        // offsetX/offsetY slide the page under the canvas so only the content
+        // box lands inside it — the margins are simply never drawn.
+        const viewport = box
+          ? pageObj.getViewport({ scale, offsetX: -box.x * scale, offsetY: -box.y * scale })
+          : pageObj.getViewport({ scale });
 
         const canvas = canvasRef.current!;
         const ctx = canvas.getContext('2d')!;
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
-        canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
-        canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+        const outW = Math.floor(srcW * scale);
+        const outH = Math.floor(srcH * scale);
+        canvas.width = outW;
+        canvas.height = outH;
+        canvas.style.width = `${Math.floor(outW / dpr)}px`;
+        canvas.style.height = `${Math.floor(outH / dpr)}px`;
+
+        // Cropped pages expose the canvas backdrop at the edges, so lay down
+        // paper white first instead of letting the theme show through.
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, outW, outH);
 
         if (renderTaskRef.current) { try { renderTaskRef.current.cancel(); } catch {} }
         const task = pageObj.render({ canvasContext: ctx, viewport });
@@ -156,7 +270,7 @@ export default function BookReader({
     })();
 
     return () => { cancelled = true; };
-  }, [pdfDoc, page, containerSize]);
+  }, [pdfDoc, page, containerSize, cropMargins]);
 
   // --- Chrome auto-hide (Kindle-style immersion) ---
   const pokeChrome = useCallback(() => {
@@ -180,6 +294,53 @@ export default function BookReader({
 
   const next = useCallback(() => goTo(pageRef.current + 1), [goTo]);
   const prev = useCallback(() => goTo(pageRef.current - 1), [goTo]);
+
+  const toggleCrop = useCallback(() => {
+    setCropMargins((on) => {
+      localStorage.setItem(CROP_PREF_KEY, on ? 'off' : 'on');
+      return !on;
+    });
+  }, []);
+
+  // --- Swipe to turn pages (the natural phone gesture) ---
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+    swipedRef.current = false;
+  }, []);
+
+  const handleTouchEnd = useCallback((e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    // Clearly horizontal and long enough to be deliberate.
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      swipedRef.current = true; // stops the trailing click from also turning a page
+      if (dx < 0) next(); else prev();
+      pokeChrome();
+    }
+  }, [next, prev, pokeChrome]);
+
+  // A tap zone should do nothing if the finger just swiped across it.
+  const tapZone = useCallback((action: () => void) => () => {
+    if (swipedRef.current) { swipedRef.current = false; return; }
+    action();
+    pokeChrome();
+  }, [pokeChrome]);
+
+  // Center zone shows the controls, or dismisses them if they're already up.
+  const handleCenterTap = useCallback(() => {
+    if (swipedRef.current) { swipedRef.current = false; return; }
+    if (chromeVisible) {
+      if (chromeTimerRef.current) clearTimeout(chromeTimerRef.current);
+      setChromeVisible(false);
+    } else {
+      pokeChrome();
+    }
+  }, [chromeVisible, pokeChrome]);
 
   // Keyboard: arrows / space / escape.
   useEffect(() => {
@@ -237,10 +398,13 @@ export default function BookReader({
   const isDark = themeConfig.id === 'obsidian';
 
   return (
-    <div className={`fixed inset-0 z-50 flex flex-col ${themeConfig.bg} ${themeConfig.text} overflow-hidden font-sans select-none`}>
+    // `h-app` (100dvh) rather than `inset-0`: a fixed element sized to the
+    // *large* viewport tucks its bottom bar underneath the mobile browser's
+    // toolbar, which is exactly what made the controls unreachable on a phone.
+    <div className={`fixed inset-x-0 top-0 h-app z-50 flex flex-col ${themeConfig.bg} ${themeConfig.text} overflow-hidden font-sans select-none`}>
 
       {/* ===== Reading surface ===== */}
-      <div ref={viewportRef} className="absolute inset-0 flex items-center justify-center overflow-hidden">
+      <div ref={viewportRef} className="absolute inset-0 flex items-center justify-center overflow-hidden reading-surface">
         {loadError ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 text-center max-w-sm">
             <AlertCircle className="w-10 h-10 text-red-500" />
@@ -265,14 +429,19 @@ export default function BookReader({
         )}
       </div>
 
-      {/* ===== Tap zones: left = prev, center = toggle chrome, right = next ===== */}
+      {/* ===== Tap zones: left = prev, center = toggle chrome, right = next.
+           Swipe anywhere across them also turns the page. ===== */}
       {!loadError && (
-        <div className="absolute inset-0 z-10 flex">
-          <button aria-label="Previous page" onClick={() => { prev(); pokeChrome(); }} className="h-full w-1/3 cursor-w-resize focus:outline-none group">
+        <div
+          className="absolute inset-0 z-10 flex reading-surface"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          <button aria-label="Previous page" onClick={tapZone(prev)} className="h-full w-1/3 cursor-w-resize focus:outline-none group">
             <ChevronLeft className={`w-7 h-7 ml-3 transition-opacity opacity-0 group-hover:opacity-30 ${page <= 1 ? '!opacity-0' : ''}`} />
           </button>
-          <button aria-label="Toggle menu" onClick={() => (chromeVisible ? setChromeVisible(false) : pokeChrome())} className="h-full w-1/3 cursor-pointer focus:outline-none" />
-          <button aria-label="Next page" onClick={() => { next(); pokeChrome(); }} className="h-full w-1/3 cursor-e-resize focus:outline-none group flex items-center justify-end">
+          <button aria-label="Toggle menu" onClick={handleCenterTap} className="h-full w-1/3 cursor-pointer focus:outline-none" />
+          <button aria-label="Next page" onClick={tapZone(next)} className="h-full w-1/3 cursor-e-resize focus:outline-none group flex items-center justify-end">
             <ChevronRight className={`w-7 h-7 mr-3 transition-opacity opacity-0 group-hover:opacity-30 ${page >= numPages ? '!opacity-0' : ''}`} />
           </button>
         </div>
@@ -280,7 +449,7 @@ export default function BookReader({
 
       {/* ===== Top bar (auto-hides) ===== */}
       <header
-        className={`absolute top-0 inset-x-0 z-20 flex items-center justify-between px-4 sm:px-6 py-3 border-b backdrop-blur-md ${themeConfig.navbarBg}/80 ${themeConfig.border} transition-all duration-300 ${
+        className={`absolute top-0 inset-x-0 z-20 flex items-center justify-between px-4 sm:px-6 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] border-b backdrop-blur-md ${themeConfig.navbarBg}/80 ${themeConfig.border} transition-all duration-300 ${
           chromeVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
         }`}
       >
@@ -319,7 +488,7 @@ export default function BookReader({
 
       {/* ===== Bottom bar (auto-hides) ===== */}
       <div
-        className={`absolute bottom-0 inset-x-0 z-20 px-4 sm:px-8 py-3 border-t backdrop-blur-md ${themeConfig.navbarBg}/80 ${themeConfig.border} transition-all duration-300 ${
+        className={`absolute bottom-0 inset-x-0 z-20 px-4 sm:px-8 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t backdrop-blur-md ${themeConfig.navbarBg}/80 ${themeConfig.border} transition-all duration-300 ${
           chromeVisible ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
         }`}
       >
@@ -349,7 +518,7 @@ export default function BookReader({
 
       {/* ===== Settings / Bookmarks panel ===== */}
       {showSettingsPanel && (
-        <div className={`absolute top-0 right-0 h-full w-72 z-30 border-l ${themeConfig.navbarBg} ${themeConfig.border} p-5 shadow-2xl overflow-y-auto flex flex-col justify-between`}>
+        <div className={`absolute top-0 right-0 h-full w-full sm:w-72 z-30 border-l ${themeConfig.navbarBg} ${themeConfig.border} p-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl overflow-y-auto flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between mb-5">
               <h3 className="font-bold text-sm tracking-tight uppercase opacity-80">Bookmarks & Display</h3>
@@ -358,6 +527,24 @@ export default function BookReader({
             <div className="space-y-5 text-xs">
               <div className="p-3.5 rounded-lg bg-black/5 dark:bg-white/5">
                 <p className="opacity-80 leading-relaxed">Your page is saved automatically as you read and when you exit — reopen the book to resume right where you left off.</p>
+              </div>
+
+              <div>
+                <h4 className="font-semibold mb-1.5">Page fit</h4>
+                <button
+                  onClick={toggleCrop}
+                  role="switch"
+                  aria-checked={cropMargins}
+                  className={`w-full flex items-center justify-between gap-3 p-3 rounded-lg border ${themeConfig.border} ${themeConfig.bg} hover:border-amber-500/50 transition-colors cursor-pointer text-left`}
+                >
+                  <span>
+                    <span className="block font-medium">Crop margins</span>
+                    <span className="block opacity-60 text-[11px] leading-snug mt-0.5">Trims blank paper edges so the text fills the screen — the difference between readable and not on a phone.</span>
+                  </span>
+                  <span className={`shrink-0 w-9 h-5 rounded-full p-0.5 transition-colors ${cropMargins ? 'bg-amber-600' : 'bg-zinc-400/50'}`}>
+                    <span className={`block w-4 h-4 rounded-full bg-white transition-transform ${cropMargins ? 'translate-x-4' : ''}`} />
+                  </span>
+                </button>
               </div>
               <div>
                 <h4 className="font-semibold mb-2">Bookmarked Pages</h4>
@@ -392,8 +579,8 @@ export default function BookReader({
 
       {/* ===== Notes panel ===== */}
       {showNotesPanel && (
-        <div className={`absolute top-0 right-0 h-full w-80 z-30 border-l ${themeConfig.navbarBg} ${themeConfig.border} flex flex-col shadow-2xl overflow-hidden`}>
-          <div className={`p-4 border-b ${themeConfig.border} flex items-center justify-between`}>
+        <div className={`absolute top-0 right-0 h-full w-full sm:w-80 z-30 border-l ${themeConfig.navbarBg} ${themeConfig.border} flex flex-col shadow-2xl overflow-hidden`}>
+          <div className={`p-4 pt-[calc(1rem+env(safe-area-inset-top))] border-b ${themeConfig.border} flex items-center justify-between`}>
             <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-amber-600" /><h3 className="font-bold text-sm tracking-tight">Notes</h3></div>
             <button onClick={() => setShowNotesPanel(false)} className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"><X className="w-4 h-4" /></button>
           </div>
@@ -407,7 +594,7 @@ export default function BookReader({
               <Plus className="w-3.5 h-3.5" /> Save note
             </button>
           </form>
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div className="flex-1 overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3">
             {(!book.notes || book.notes.length === 0) ? (
               <div className="h-full flex flex-col items-center justify-center text-center opacity-60 py-10">
                 <BookOpen className="w-8 h-8 mb-2 opacity-50 text-amber-700" />
