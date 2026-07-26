@@ -7,6 +7,8 @@ import {
   persistStreak, persistTheme, loadPdf, syncOnLogin,
 } from './lib/store';
 import { supabase, cloudEnabled, signOut } from './lib/supabase';
+import { isNativeApp, handleBackPress } from './lib/platform';
+import { App as CapacitorApp } from '@capacitor/app';
 import { THEMES } from './lib/themes';
 import StyleSelector from './components/StyleSelector';
 import StreakTracker from './components/StreakTracker';
@@ -305,7 +307,23 @@ export default function App() {
     document.documentElement.style.setProperty('--app-bg', themeConfig.bgHex);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', themeConfig.bgHex);
+
+    // No native equivalent: Android 15 ignores runtime status-bar tinting, so
+    // the app's system-bar frame is fixed dark in styles.xml instead.
   }, [themeConfig.bgHex]);
+
+  // Android hardware Back: let whatever is open close itself first, and only
+  // quit the app when nothing claims the press.
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let remove: (() => void) | undefined;
+    CapacitorApp.addListener('backButton', () => {
+      if (!handleBackPress()) CapacitorApp.exitApp();
+    }).then((handle) => {
+      remove = () => handle.remove();
+    });
+    return () => remove?.();
+  }, []);
 
   return (
     <div className={`min-h-app px-safe pb-safe ${themeConfig.bg} ${themeConfig.text} font-sans transition-colors duration-300 flex flex-col justify-between`}>

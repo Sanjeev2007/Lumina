@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Obsidian theme background. Fills the status-bar and gesture-bar strips
+         that edge-to-edge margins leave outside the WebView; the status bar is
+         re-tinted at runtime to follow the active reading theme. -->
+    <color name="lumina_background">#0A0A0A</color>
+    <color name="colorPrimary">#0A0A0A</color>
+    <color name="colorPrimaryDark">#0A0A0A</color>
+    <color name="colorAccent">#C5A059</color>
+</resources>

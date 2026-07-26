@@ -56,7 +56,39 @@ The app runs at `http://localhost:3000` (Vite picks the next free port if it's t
 | `npm run preview` | Preview the production build |
 | `npm run lint` | Type-check with `tsc --noEmit` |
 
-## Installing on your phone
+## Android app
+
+The Android build wraps the same web app with [Capacitor](https://capacitorjs.com/). The built assets ship **inside the APK**, so it launches and reads with no network and no hosting — nothing is fetched from a server.
+
+```bash
+npm run android:apk       # build → android/app/build/outputs/apk/debug/app-debug.apk
+npm run android:install   # same, then adb install to a plugged-in phone
+npm run android:open      # open the project in Android Studio
+```
+
+Building needs a JDK and the Android SDK:
+
+```bash
+brew install openjdk@21
+brew install --cask android-commandlinetools
+sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+```
+
+To put it on your phone without a cable, copy `app-debug.apk` across and open it — Android will ask you to allow installing from that source. The debug APK is signed with the throwaway debug key, which is fine for your own phone but not for the Play Store.
+
+**Differences from the web build**, all switched on `isNativeApp()` in `src/lib/platform.ts`:
+
+- The Google Drive link tab is hidden. The `/api/drive` proxy needs a server, and Android's own file picker lists Drive as a source anyway.
+- The service worker is skipped — the assets already ship in the APK, and a stale cache would keep serving the old bundle after an app update.
+- Hardware **Back** closes the open panel, then the book, and only quits from the library.
+
+Android 15 forces edge-to-edge and reports `env(safe-area-inset-*)` as 0 in a WebView, so `adjustMarginsForEdgeToEdge: 'force'` insets the WebView instead. The strips this leaves around it are the window background, fixed dark in `android/app/src/main/res/values/styles.xml` — the platform ignores runtime status-bar tinting on 15, so the frame stays dark on the light reading themes too.
+
+## Installing on your phone (no APK)
 
 Open the deployed URL on your phone and add it to the home screen — **iOS Safari**: Share → *Add to Home Screen*. **Android Chrome**: ⋮ → *Install app*.
 

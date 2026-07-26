@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base application theme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+        <!-- Customize your theme here. -->
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+    </style>
+
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">@null</item>
+        <!-- Capacitor switches to this theme once the splash clears, so this is
+             what fills the status-bar and gesture-bar strips left outside the
+             inset WebView. Android 15 ignores runtime status-bar tinting, so it
+             is fixed dark and the icons are always light to match. -->
+        <item name="android:windowBackground">@color/lumina_background</item>
+        <item name="android:statusBarColor">@color/lumina_background</item>
+        <item name="android:navigationBarColor">@color/lumina_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash</item>
+        <!-- Android 15 draws edge-to-edge and Capacitor insets the WebView, so
+             the window background is what shows behind the status bar and the
+             gesture bar. Left light it framed the dark reader in white and made
+             the white system icons unreadable. -->
+        <item name="android:windowBackground">@color/lumina_background</item>
+        <item name="android:navigationBarColor">@color/lumina_background</item>
+        <item name="android:statusBarColor">@color/lumina_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

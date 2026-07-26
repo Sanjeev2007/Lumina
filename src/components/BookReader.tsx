@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { Book, BookNote, ThemeConfig } from '../types';
+import { useBackHandler } from '../lib/platform';
 import {
   ArrowLeft, BookOpen, Bookmark, Calendar, MessageSquare, Star,
   Plus, Trash2, Sliders, ChevronRight, ChevronLeft, Loader2, AlertCircle, X,
@@ -361,6 +362,15 @@ export default function BookReader({
     persistPage(pageRef.current);
     onClose();
   }, [persistPage, onClose]);
+
+  // Android Back, innermost first. Registration order matters: handlers run
+  // newest-first, so the panel one must be registered after the reader's.
+  useBackHandler(true, () => { handleClose(); return true; });
+  useBackHandler(showNotesPanel || showSettingsPanel, () => {
+    setShowNotesPanel(false);
+    setShowSettingsPanel(false);
+    return true;
+  });
 
   // --- Notes ---
   const handleAddNote = (e: React.FormEvent) => {

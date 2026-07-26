@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Book, ReadingList, ThemeConfig } from '../types';
+import { isNativeApp, useBackHandler } from '../lib/platform';
 import {
   BookOpen, Plus, FolderPlus, ListFilter, Trash2, Edit2,
   Search, Upload, ArrowRight, Check, Star, Settings, ChevronDown,
@@ -73,6 +74,14 @@ export default function BookShelf({
 
   // Handle Drag & Drop events
   const [isDragging, setIsDragging] = useState<boolean>(false);
+
+  // Android Back dismisses an open dialog rather than quitting the app.
+  useBackHandler(showUploadModal || showListModal || showEditModal, () => {
+    setShowUploadModal(false);
+    setShowListModal(false);
+    setShowEditModal(false);
+    return true;
+  });
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -725,8 +734,11 @@ export default function BookShelf({
 
             <form onSubmit={triggerUploadSubmit} className="space-y-4 overflow-y-auto pr-1">
 
-              {/* Source tab switcher: local device vs. Google Drive link */}
-              <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${themeConfig.border} bg-black/5 dark:bg-white/5`}>
+              {/* Source tab switcher: local device vs. Google Drive link.
+                  Hidden in the Android app — the link-paste flow needs the
+                  /api/drive proxy, which an offline APK has no server for, and
+                  Android's own file picker lists Drive as a source anyway. */}
+              <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${themeConfig.border} bg-black/5 dark:bg-white/5 ${isNativeApp() ? 'hidden' : ''}`}>
                 <button
                   type="button"
                   onClick={() => { setUploadSource('device'); setUploadError(''); }}
