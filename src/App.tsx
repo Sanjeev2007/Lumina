@@ -299,8 +299,16 @@ export default function App() {
 
   const themeConfig = THEMES[currentTheme];
 
+  // Paint the mobile browser's address bar and the safe-area gutters in the
+  // reading theme, so the chrome recedes instead of framing the page in white.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--app-bg', themeConfig.bgHex);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', themeConfig.bgHex);
+  }, [themeConfig.bgHex]);
+
   return (
-    <div className={`min-h-screen ${themeConfig.bg} ${themeConfig.text} font-sans transition-colors duration-300 flex flex-col justify-between`}>
+    <div className={`min-h-app px-safe pb-safe ${themeConfig.bg} ${themeConfig.text} font-sans transition-colors duration-300 flex flex-col justify-between`}>
 
       {/* Sign-in modal */}
       {showAuth && <AuthModal themeConfig={themeConfig} onClose={() => setShowAuth(false)} />}

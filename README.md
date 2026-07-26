@@ -6,14 +6,15 @@ A premium, offline-first reading app for desktop and mobile. Import your own PDF
 
 ## Features
 
-- **A real reading experience** — a custom, paginated PDF reader (rendered with pdf.js) that turns one page at a time with tap zones, arrow keys, or a scrub slider. Minimal chrome auto-hides so it's just you and the page.
+- **A real reading experience** — a custom, paginated PDF reader (rendered with pdf.js) that turns one page at a time with swipes, tap zones, arrow keys, or a scrub slider. Minimal chrome auto-hides so it's just you and the page.
+- **Built for a phone** — install it to your home screen and it runs full-screen with no address bar. Swipe to turn pages; nothing scrolls, bounces, or drags. **Crop margins** (on by default) trims the blank paper edges off print PDFs so the text actually fills a 6" screen.
 - **Auto-resume** — your place is saved automatically on every page turn and when you exit. Reopen a book and it picks up exactly where you left off; the shelf card shows your progress.
 - **Import from anywhere** — add any PDF from your device (drag & drop or file picker), or paste a public **Google Drive** share link.
 - **Collections** — three built-in lists (Currently Reading, To Read, Completed) plus your own custom collections with colored badges.
 - **Reading streaks** — a habit tracker that logs consecutive reading days and your longest streak.
 - **Notes, bookmarks & ratings** — mark pages, jot notes tied to a page, and rate your books.
 - **Themes** — three hand-tuned reading styles: Warm Sepia, Sophisticated Dark, and Editorial Paper.
-- **Offline-first & responsive** — books and progress persist locally in IndexedDB and the app works with no network, on Mac and phone.
+- **Works with no signal** — an installable PWA with a service worker that caches the app itself, so it opens and reads on the subway. Books and progress live in IndexedDB.
 - **Cross-device sync (optional)** — sign in with Google or an email magic link to sync your library, progress, notes, and the PDF files themselves across devices via Supabase. Not configured? The app just runs local-only.
 
 ## Screenshots
@@ -54,6 +55,12 @@ The app runs at `http://localhost:3000` (Vite picks the next free port if it's t
 | `npm run build` | Production build to `dist/` |
 | `npm run preview` | Preview the production build |
 | `npm run lint` | Type-check with `tsc --noEmit` |
+
+## Installing on your phone
+
+Open the deployed URL on your phone and add it to the home screen — **iOS Safari**: Share → *Add to Home Screen*. **Android Chrome**: ⋮ → *Install app*.
+
+Launched from the home-screen icon it runs as a standalone app: no address bar eating the top of the page, no browser gestures fighting the reader, and it opens with no network once the first visit has cached it.
 
 ## Importing from Google Drive
 

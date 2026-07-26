@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#0A0A0A"/>
+  <!-- same mark, scaled into the 60% maskable safe zone -->
+  <g transform="translate(256 256) scale(0.68) translate(-256 -256)"
+     fill="none" stroke="#C5A059" stroke-width="26" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M256 168 C 216 140, 168 132, 124 136 L 124 356 C 168 352, 216 360, 256 388 Z"/>
+    <path d="M256 168 C 296 140, 344 132, 388 136 L 388 356 C 344 352, 296 360, 256 388 Z"/>
+    <path d="M256 168 L 256 388"/>
+  </g>
+</svg>
